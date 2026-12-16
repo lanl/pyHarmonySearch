@@ -23,101 +23,32 @@
     THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
-import random
-from math import pow
-from multiprocessing import cpu_count
+# Maximize f(x, y) = -(x^2 + (y + 1)^2) + 4 with x fixed at 0.5 and continuous y in [-1000, 1000]. With x free, the
+# maximum is 4 at (0, -1); with x fixed, it's 3.75 at (0.5, -1).
+#
+# This example demonstrates a Fixed variable, which holds a parameter constant without changing the fitness function.
 
-from pyharmonysearch import ObjectiveFunctionInterface, harmony_search
+from pyharmonysearch import Continuous, Fixed, harmony_search
 
 
-class ObjectiveFunction(ObjectiveFunctionInterface):
+def fitness(values):
+    x, y = values
+    return -(x ** 2 + (y + 1) ** 2) + 4
 
-    """
-        This is a toy objective function that contains only continuous variables. Here, variable x is fixed at 0.5,
-        so only y is allowed to vary.
 
-        Goal:
+variables = [Fixed(0.5), Continuous(-1000, 1000)]
 
-            maximize -(x^2 + (y+1)^2) + 4
-            The maximum is 4 at (0, -1). However, when x is fixed at 0.5, the maximum is 3.75 at (0.5, -1).
-
-        Note that since all variables are continuous, we don't actually need to implement get_index() and get_num_discrete_values().
-    """
-
-    def __init__(self):
-        self._lower_bounds = [-1000, -1000]
-        self._upper_bounds = [1000, 1000]
-        self._variable = [False, True]
-
-        # define all input parameters
-        self._maximize = True  # do we maximize or minimize?
-        self._max_imp = 50000  # maximum number of improvisations
-        self._hms = 100  # harmony memory size
-        self._hmcr = 0.75  # harmony memory considering rate
-        self._par = 0.5  # pitch adjusting rate
-        self._mpap = 0.25  # maximum pitch adjustment proportion (new parameter defined in pitch_adjustment()) - used for continuous variables only
-        self._mpai = 2  # maximum pitch adjustment index (also defined in pitch_adjustment()) - used for discrete variables only
-
-    def get_fitness(self, vector):
-        """
-            maximize -(x^2 + (y+1)^2) + 4
-            The maximum is 3.75 at (0.5, -1) (remember that x is fixed at 0.5 here).
-        """
-        return -(pow(vector[0], 2) + pow(vector[1] + 1, 2)) + 4
-
-    def get_value(self, i, index=None):
-        """
-            Values are returned uniformly at random in their entire range. Since both parameters are continuous, index can be ignored.
-
-            Note that parameter x is fixed (i.e., self._variable[0] == False). We return 0.5 for that parameter.
-        """
-        if i == 0:
-            return 0.5
-        return random.uniform(self._lower_bounds[i], self._upper_bounds[i])
-
-    def get_lower_bound(self, i):
-        return self._lower_bounds[i]
-
-    def get_upper_bound(self, i):
-        return self._upper_bounds[i]
-
-    def is_variable(self, i):
-        return self._variable[i]
-
-    def is_discrete(self, i):
-        # all variables are continuous
-        return False
-
-    def get_num_parameters(self):
-        return len(self._lower_bounds)
-
-    def use_random_seed(self):
-        return hasattr(self, '_random_seed') and self._random_seed
-
-    def get_max_imp(self):
-        return self._max_imp
-
-    def get_hmcr(self):
-        return self._hmcr
-
-    def get_par(self):
-        return self._par
-
-    def get_hms(self):
-        return self._hms
-
-    def get_mpai(self):
-        return self._mpai
-
-    def get_mpap(self):
-        return self._mpap
-
-    def maximize(self):
-        return self._maximize
+settings = {
+    'maximize': True,
+    'hms': 100,
+    'hmcr': 0.75,
+    'par': 0.5,
+    'mpap': 0.25,
+    'max_imp': 50000,
+}
 
 if __name__ == '__main__':
-    obj_fun = ObjectiveFunction()
-    num_processes = cpu_count()  # use number of logical CPUs
-    num_iterations = num_processes * 5  # each process does 5 iterations
-    results = harmony_search(obj_fun, num_processes, num_iterations)
-    print(f'Elapsed time: {results.elapsed_time}\nBest harmony: {results.best_harmony}\nBest fitness: {results.best_fitness}')
+    result = harmony_search(fitness, variables, **settings, num_runs=20)
+    print(f'Elapsed time: {result.elapsed_time}')
+    print(f'Best harmony: {result.best.values}')
+    print(f'Best fitness: {result.best.fitness}')

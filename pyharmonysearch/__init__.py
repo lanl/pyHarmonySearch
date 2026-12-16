@@ -21,7 +21,18 @@
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
-from .harmony_search import HarmonySearch, harmony_search
-from .objective_function_interface import ObjectiveFunctionInterface
+from .search import Harmony, Result, Run, harmony_search
+from .variables import Continuous, Discrete, Fixed
 
-__all__ = ['HarmonySearch', 'ObjectiveFunctionInterface', 'harmony_search']
+__all__ = ['Continuous', 'Discrete', 'Fixed', 'Harmony', 'Result', 'Run', 'harmony_search']
+
+_REMOVED = {'ObjectiveFunctionInterface', 'HarmonySearch', 'harmony_search_serial', 'HarmonySearchResults'}
+
+
+def __getattr__(name):
+    if name in _REMOVED:
+        raise ImportError(f'{name} was removed in pyHarmonySearch 2.0. Pass a fitness function and a list of variables '
+                          'to harmony_search() instead; see "Migrating from 1.x" in the README '
+                          '(https://github.com/lanl/pyHarmonySearch#migrating-from-1x), or pin pyharmonysearch<2.',
+                          name=name, path=__file__)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')

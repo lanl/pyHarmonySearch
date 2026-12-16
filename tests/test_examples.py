@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from pyharmonysearch.harmony_search import harmony_search_serial
+from pyharmonysearch import harmony_search
 
 EXAMPLES = sorted((Path(__file__).parent.parent / 'examples').glob('*.py'))
 
@@ -42,29 +42,16 @@ def load_example(path):
 
 @pytest.mark.parametrize('path', EXAMPLES, ids=[path.name for path in EXAMPLES])
 def test_example_runs(path):
-    objective = load_example(path).ObjectiveFunction()
-    objective._max_imp = objective.get_hms() * 2  # the real budgets take seconds to minutes
+    example = load_example(path)
+    violation = getattr(example, 'violation', None)
+    settings = {**example.settings, 'max_imp': 2 * example.settings.get('hms', 30)}  # the real budgets take minutes
 
-    results = harmony_search_serial(objective, 1)
+    result = harmony_search(example.fitness, example.variables, violation=violation, **settings, num_runs=1,
+                            num_processes=1)
 
-    assert results.best_fitness == objective.get_fitness(results.best_harmony)
-    for harmony, fitness in [(results.best_harmony, results.best_fitness), *results.harmony_memories[0]]:
-        assert len(harmony) == objective.get_num_parameters()
-        assert fitness == objective.get_fitness(harmony)
-        for i, value in enumerate(harmony):
-            if not objective.is_variable(i):
-                assert value == objective.get_value(i)
-            elif objective.is_discrete(i):
-                assert objective.get_value(i, objective.get_index(i, value)) == value
-            else:
-                assert objective.get_lower_bound(i) <= value <= objective.get_upper_bound(i)
-
-
-@pytest.mark.parametrize('path', EXAMPLES, ids=[path.name for path in EXAMPLES])
-def test_example_discrete_values_round_trip(path):
-    # A short search rarely reaches index 0, so check every index directly (this catches `if j:` in get_value()).
-    objective = load_example(path).ObjectiveFunction()
-    for i in range(objective.get_num_parameters()):
-        if objective.is_variable(i) and objective.is_discrete(i):
-            for j in range(objective.get_num_discrete_values(i)):
-                assert objective.get_index(i, objective.get_value(i, j)) == j
+    assert 'num_runs' not in example.settings  # the example passes num_runs itself
+    for harmony in result.runs[0].memory:
+        assert harmony.fitness == example.fitness(harmony.values)
+        assert harmony.violation == (0 if violation is None else violation(harmony.values))
+        for variable, value in zip(example.variables, harmony.values, strict=True):
+            assert variable._check(value) == value

@@ -23,115 +23,45 @@
     THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
-import random
-from multiprocessing import cpu_count
+# Solve this system of linear equations, which originally came from a (now defunct) Yahoo Answers question:
+#
+#     A + 2B + 3C + 2D = 19.968
+#     -B + C = -1.15
+#     2B - 3C + D = 4.624
+#     3B + C + 2D + E = 22.312
+#     2D + E = 15.882
+#
+# as a minimization: the fitness is the sum of the absolute residuals, |A + 2B + 3C + 2D - 19.968| + ... +
+# |2D + E - 15.882|, with each variable continuous in [-100, 100]. The minimum is 0 at the solution, A = 7.805,
+# B = 1.895, C = 0.745, D = 3.069, E = 9.744.
+#
+# This example demonstrates minimization, the default, and is quite a bit more computationally expensive than the
+# others. Stochastically solving a linear system is a bad idea in practice; this is just a toy example.
 
-from pyharmonysearch import ObjectiveFunctionInterface, harmony_search
+from pyharmonysearch import Continuous, harmony_search
 
 
-class ObjectiveFunction(ObjectiveFunctionInterface):
+def fitness(values):
+    a, b, c, d, e = values
+    return (abs(a + 2 * b + 3 * c + 2 * d - 19.968) +
+            abs(-b + c + 1.15) +
+            abs(2 * b - 3 * c + d - 4.624) +
+            abs(3 * b + c + 2 * d + e - 22.312) +
+            abs(2 * d + e - 15.882))
 
-    """
-        This is a 5-D system of equations that originally came from a (now defunct) Yahoo Answers question.
-        This example is quite a bit more computationally expensive than the others.
 
-        Find values of A, B, C, D, and E that satisfy the following system of equations:
+variables = [Continuous(-100, 100)] * 5
 
-            A + 2B + 3C + 2D = 19.968
-            -B + C = -1.15
-            2B - 3C + D = 4.624
-            3B + C + 2D + E = 22.312
-            2D + E = 15.882
-
-        First, I transform the system:
-
-            A + 2B + 3C + 2D - 19.968 = 0
-            -B + C + 1.15 = 0
-            2B - 3C + D - 4.624 = 0
-            3B + C + 2D + E - 22.312 = 0
-            2D + E - 15.882 = 0
-
-        I treat this as a minimization problem:
-
-            min(sum(abs(A + 2B + 3C + 2D - 19.968) +
-                    abs(-B + C + 1.15) +
-                    abs(2B - 3C + D - 4.624) +
-                    abs(3B + C + 2D + E - 22.312) +
-                    abs(2D + E - 15.882)))
-
-        Thus, we've found the optimal solution if the fitness is zero.
-
-        The solution is A = 7.805, B = 1.895, C = 0.745, D = 3.069, E = 9.744.
-
-        Warning: Stochastically solving a linear system is dumb. This is just a toy example.
-    """
-
-    def __init__(self):
-        # all variables vary in the range [-100, 100]
-        self._lower_bounds = [-100, -100, -100, -100, -100]
-        self._upper_bounds = [100, 100, 100, 100, 100]
-        self._variable = [True, True, True, True, True]
-
-        # define all input parameters
-        self._maximize = False  # minimize
-        self._max_imp = 500000  # maximum number of improvisations
-        self._hms = 250  # harmony memory size
-        self._hmcr = 0.75  # harmony memory considering rate
-        self._par = 0.5  # pitch adjusting rate
-        self._mpap = 0.5  # maximum pitch adjustment proportion (new parameter defined in pitch_adjustment()) - used for continuous variables only
-
-    def get_fitness(self, vector):
-        return abs(vector[0] + 2 * vector[1] + 3 * vector[2] + 2 * vector[3] - 19.968) + \
-            abs(-vector[1] + vector[2] + 1.15) + \
-            abs(2 * vector[1] - 3 * vector[2] + vector[3] - 4.624) + \
-            abs(3 * vector[1] + vector[2] + 2 * vector[3] + vector[4] - 22.312) + \
-            abs(2 * vector[3] + vector[4] - 15.882)
-
-    def get_value(self, i, j=None):
-        return random.uniform(self._lower_bounds[i], self._upper_bounds[i])
-
-    def get_lower_bound(self, i):
-        return self._lower_bounds[i]
-
-    def get_upper_bound(self, i):
-        return self._upper_bounds[i]
-
-    def is_variable(self, i):
-        return self._variable[i]
-
-    def is_discrete(self, i):
-        return False
-
-    def get_num_parameters(self):
-        return len(self._lower_bounds)
-
-    def use_random_seed(self):
-        return False
-
-    def get_max_imp(self):
-        return self._max_imp
-
-    def get_hmcr(self):
-        return self._hmcr
-
-    def get_par(self):
-        return self._par
-
-    def get_hms(self):
-        return self._hms
-
-    def get_mpai(self):
-        return self._mpai
-
-    def get_mpap(self):
-        return self._mpap
-
-    def maximize(self):
-        return self._maximize
+settings = {
+    'hms': 250,
+    'hmcr': 0.75,
+    'par': 0.5,
+    'mpap': 0.5,
+    'max_imp': 500000,
+}
 
 if __name__ == '__main__':
-    obj_fun = ObjectiveFunction()
-    num_processes = max(1, cpu_count() - 1)  # leave one logical CPU free, but always use at least one
-    num_iterations = num_processes  # each process does 1 iteration
-    results = harmony_search(obj_fun, num_processes, num_iterations)
-    print(f'Elapsed time: {results.elapsed_time}\nBest harmony: {results.best_harmony}\nBest fitness: {results.best_fitness}')
+    result = harmony_search(fitness, variables, **settings, num_runs=20)
+    print(f'Elapsed time: {result.elapsed_time}')
+    print(f'Best harmony: {result.best.values}')
+    print(f'Best fitness: {result.best.fitness}')

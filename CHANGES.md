@@ -1,5 +1,35 @@
 # Changes
 
+## 2.0.0 (unreleased)
+Version 2.0 is a redesign with a new API; see "Migrating from 1.x" in the README. 1.x is no longer maintained; pin `pyharmonysearch<2` to keep using it.
+
+Breaking changes:
+* Describe a problem with a fitness function and a list of variables (`Continuous(lower, upper)`, `Discrete(values)`, and `Fixed(value)`), and pass the settings (`hms`, `hmcr`, `par`, `mpap`, `mpai`, `max_imp`, `maximize`, `seed`) to `harmony_search()` as keyword arguments. `ObjectiveFunctionInterface` is removed.
+* `harmony_search(fitness, variables, ..., num_runs=1, num_processes=None)` replaces `harmony_search(objective_function, num_processes, num_iterations)` and `harmony_search_serial()`. `num_processes` defaults to the number of available CPUs, capped at `num_runs`; with one process, the runs happen in the current process without a pool. `HarmonySearch` is removed.
+* The default is to minimize; pass `maximize=True` to maximize.
+* Every setting has a default, taken from common starting points in the literature.
+* `harmony_search()` returns a `Result` (`best`, `runs`, `seed`, `elapsed_time`) instead of `HarmonySearchResults`. Each `Run` has `best`, `memory`, `history`, and `seed`, and each harmony is a `Harmony` named tuple (`values`, `fitness`, `violation`, and a `feasible` property). Values are tuples. Memory entries are `Harmony` named tuples with three fields instead of `(harmony, fitness)` pairs, so unpacking them into two names no longer works. A history is a tuple of memory snapshots instead of a list of `{'gen': ..., 'harmonies': ...}` dicts.
+* Each run has its own random number generator, so runs in one search no longer repeat each other when seeded, and the global `random` module is no longer seeded or used. Seeded results differ from 1.x with more than one run or with fixed variables.
+* `initial_harmonies` values are validated: each must be valid for its variable.
+* Importing a removed name raises an `ImportError` that explains how to migrate.
+
+New features:
+* Add an optional `violation` function for constrained problems. Harmonies are compared with Deb's feasibility rules (a feasible harmony beats an infeasible one, and between infeasible harmonies, the smaller violation wins), so no penalty constant is needed. The pressure vessel and knapsack examples use it instead of a penalty.
+* Record the seed of the search and of each run, so any run can be repeated with `harmony_search(..., seed=run.seed, num_runs=1)`. Without a seed, one is chosen at random and recorded.
+* Validate every argument before any run starts. During a run, raise `TypeError` if fitness or violation doesn't return a number, and `ValueError` if fitness returns NaN or violation returns a negative or NaN value.
+* Raise a clear `TypeError` up front when the problem can't be pickled for a multiprocessing pool (for example, a lambda), instead of failing inside the pool.
+* Raise a clear `TypeError` when the pool's worker processes can't import fitness or violation (for example, functions defined in a Jupyter notebook under the spawn or forkserver start method), instead of hanging.
+* Run multiple processes on `concurrent.futures.ProcessPoolExecutor` instead of `multiprocessing.Pool`, which could wait forever. A worker process that dies (for example, killed for using too much memory) now raises `concurrent.futures.process.BrokenProcessPool` instead of hanging, and Ctrl+C reliably raises `KeyboardInterrupt`, even during a slow fitness call.
+* Raise an error instead of hanging when a run's exception or result can't be sent back from its worker process (for example, a custom exception whose `__init__` takes more than one argument) and when fitness calls `sys.exit()`.
+* Stop the other runs as soon as any run fails, instead of waiting for them to finish. Each stops at its next fitness call.
+* Respect CPU affinity when choosing the number of processes (Python 3.13+).
+* Importing pyharmonysearch no longer creates a multiprocessing object, so `multiprocessing.set_start_method()` can still be called afterward.
+* Add type hints and a `py.typed` marker.
+
+Other changes:
+* Speed up the search loop about 5 times, and reduce memory use, by caching the worst harmony and sharing harmonies between history snapshots instead of deep-copying them.
+* Rewrite the examples and tests for the new API.
+
 ## 1.5.0 (2026-11-02)
 * Drop Python 3.10 support and below (EOL).
 * Add Python 3.11 through 3.15 classifiers and test against them in CI.
