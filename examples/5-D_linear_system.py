@@ -23,41 +23,44 @@
     THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
-# Solve this system of linear equations, which originally came from a (now defunct) Yahoo Answers question:
+# Solve this system of linear equations:
 #
-#     A + 2B + 3C + 2D = 19.968
-#     -B + C = -1.15
-#     2B - 3C + D = 4.624
-#     3B + C + 2D + E = 22.312
-#     2D + E = 15.882
+#     4A + B + E = 42.859
+#     A + 5B + C = 18.025
+#     B + 4C + D = 7.944
+#     C + 5D + E = 25.834
+#     A + D + 4E = 49.85
 #
-# as a minimization: the fitness is the sum of the absolute residuals, |A + 2B + 3C + 2D - 19.968| + ... +
-# |2D + E - 15.882|, with each variable continuous in [-100, 100]. The minimum is 0 at the solution, A = 7.805,
+# as a minimization: the fitness is the sum of the absolute residuals, |4A + B + E - 42.859| + ... +
+# |A + D + 4E - 49.85|, with each variable continuous in [-100, 100]. The minimum is 0 at the solution, A = 7.805,
 # B = 1.895, C = 0.745, D = 3.069, E = 9.744.
 #
-# This example demonstrates minimization, the default, and is quite a bit more computationally expensive than the
-# others. Stochastically solving a linear system is a bad idea in practice; this is just a toy example.
+# This example demonstrates minimization, the default. The system is well-conditioned (each equation is dominated by
+# a different variable), so a small fitness means values close to the solution, and pitch adjustment's small moves can
+# close in on it. Stochastically solving a linear system is a bad idea in practice; this is just a toy example.
 
 from pyharmonysearch import Continuous, harmony_search
+
+SOLUTION = (7.805, 1.895, 0.745, 3.069, 9.744)
 
 
 def fitness(values):
     a, b, c, d, e = values
-    return (abs(a + 2 * b + 3 * c + 2 * d - 19.968) +
-            abs(-b + c + 1.15) +
-            abs(2 * b - 3 * c + d - 4.624) +
-            abs(3 * b + c + 2 * d + e - 22.312) +
-            abs(2 * d + e - 15.882))
+    return (abs(4 * a + b + e - 42.859) +
+            abs(a + 5 * b + c - 18.025) +
+            abs(b + 4 * c + d - 7.944) +
+            abs(c + 5 * d + e - 25.834) +
+            abs(a + d + 4 * e - 49.85))
 
 
 variables = [Continuous(-100, 100)] * 5
 
 settings = {
-    'hms': 250,
-    'hmcr': 0.75,
-    'par': 0.5,
-    'mpap': 0.5,
-    'max_imp': 500000,
+    'hms': 30,
+    'hmcr': 0.95,  # rarely draw at random: a random value in [-100, 100] is almost always far from the solution
+    'par': 0.3,
+    'mpap': 0.002,  # moves of up to 0.2% of the distance to a bound, fine enough to close in on the solution
+    'max_imp': 50000,  # small moves need many improvisations
 }
 
 if __name__ == '__main__':
@@ -65,3 +68,4 @@ if __name__ == '__main__':
     print(f'Elapsed time: {result.elapsed_time}')
     print(f'Best harmony: {result.best.values}')
     print(f'Best fitness: {result.best.fitness}')
+    print(f'Solution: {SOLUTION}')

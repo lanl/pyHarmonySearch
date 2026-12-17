@@ -26,7 +26,9 @@
 # Maximize f(x, y) = -(x^2 + (y + 1)^2) + 4 with continuous x and y in [-1000, 1000]. The maximum is 4 at (0, -1).
 #
 # This example demonstrates continuous variables and a seed: the search makes the same random choices every time, so it
-# always prints the same result.
+# always prints the same result. Expect a run with these settings to get within about 0.01 of 4: a pitch adjustment
+# moves a value by up to mpap of its distance to a bound, about 1000 here, so with mpap = 0.25, moves fine enough to pin
+# down (0, -1) are rare. The other 2-D examples use mpap = 0.01 and get within about 1e-5.
 
 from pyharmonysearch import Continuous, harmony_search
 
@@ -38,6 +40,8 @@ def fitness(values):
 
 variables = [Continuous(-1000, 1000), Continuous(-1000, 1000)]
 
+# 1.x's example settings, kept so the seeded result matches 1.5.0's. A large memory and a low hmcr explore the wide
+# bounds, and a large mpap takes big steps across them, but refines poorly.
 settings = {
     'maximize': True,
     'hms': 100,

@@ -43,18 +43,18 @@ def test_continuous_accepts_finite_ordered_bounds(lower, upper):
     assert Continuous(lower, upper) == Continuous(lower, upper)
 
 
-@pytest.mark.parametrize(('lower', 'upper', 'error'), [
-    (1, 0, ValueError),
-    (float('-inf'), 0, ValueError),
-    (0, float('inf'), ValueError),
-    (float('nan'), 0, ValueError),
-    ('0', 1, TypeError),
-    (0, None, TypeError),
-    (False, 1, TypeError),
-    (-1e308, 1e308, ValueError),  # upper - lower overflows to inf
+@pytest.mark.parametrize(('lower', 'upper', 'error', 'message'), [
+    (1, 0, ValueError, 'lower must be <= upper'),
+    (float('-inf'), 0, ValueError, 'bounds must be finite'),
+    (0, float('inf'), ValueError, 'bounds must be finite'),
+    (float('nan'), 0, ValueError, 'bounds must be finite'),
+    ('0', 1, TypeError, 'lower must be a real number'),
+    (0, None, TypeError, 'upper must be a real number'),
+    (False, 1, TypeError, 'lower must be a real number'),
+    (-1e308, 1e308, ValueError, 'upper - lower must be finite'),  # it overflows to inf
 ])
-def test_continuous_rejects_bad_bounds(lower, upper, error):
-    with pytest.raises(error):
+def test_continuous_rejects_bad_bounds(lower, upper, error, message):
+    with pytest.raises(error, match=message):
         Continuous(lower, upper)
 
 
@@ -81,10 +81,14 @@ def test_continuous_check_accepts_values_within_bounds(value):
     assert Continuous(0, 10)._check(value) == value
 
 
-@pytest.mark.parametrize(('value', 'error'), [(-0.1, ValueError), (10.1, ValueError), ('1', TypeError),
-                                              (True, TypeError)])
-def test_continuous_check_rejects_bad_values(value, error):
-    with pytest.raises(error):
+@pytest.mark.parametrize(('value', 'error', 'message'), [
+    (-0.1, ValueError, r'-0.1 is outside \[0, 10\]'),
+    (10.1, ValueError, r'10.1 is outside \[0, 10\]'),
+    ('1', TypeError, 'a Continuous value must be a real number'),
+    (True, TypeError, 'a Continuous value must be a real number'),
+])
+def test_continuous_check_rejects_bad_values(value, error, message):
+    with pytest.raises(error, match=message):
         Continuous(0, 10)._check(value)
 
 
@@ -103,21 +107,21 @@ def test_discrete_keeps_a_range():
     assert Discrete(values).values is values
 
 
-@pytest.mark.parametrize(('values', 'error'), [
-    ([], ValueError),
-    (range(0), ValueError),
-    ([1, 2, 1], ValueError),
-    ([0, False], ValueError),  # equal values, even though they look different
-    ([0.0, -0.0], ValueError),
-    ([1.0, float('nan')], ValueError),
-    ([[1], [2]], TypeError),  # unhashable
-    ('abc', TypeError),
-    ({1, 2}, TypeError),  # unordered
-    (5, TypeError),
-    (range(10 ** 30), ValueError),  # longer than sys.maxsize, so len() fails
+@pytest.mark.parametrize(('values', 'error', 'message'), [
+    ([], ValueError, 'must not be empty'),
+    (range(0), ValueError, 'must not be empty'),
+    ([1, 2, 1], ValueError, 'must be unique'),
+    ([0, False], ValueError, 'must be unique'),  # equal values, even though they look different
+    ([0.0, -0.0], ValueError, 'must be unique'),
+    ([1.0, float('nan')], ValueError, 'must not contain NaN'),
+    ([[1], [2]], TypeError, 'unhashable'),
+    ('abc', TypeError, 'not str'),
+    ({1, 2}, TypeError, 'not set'),  # unordered
+    (5, TypeError, 'not int'),
+    (range(10 ** 30), ValueError, 'at most sys.maxsize values'),  # so len() fails
 ])
-def test_discrete_rejects_bad_values(values, error):
-    with pytest.raises(error):
+def test_discrete_rejects_bad_values(values, error, message):
+    with pytest.raises(error, match=message):
         Discrete(values)
 
 
@@ -156,7 +160,9 @@ def test_discrete_adjust_without_room_leaves_value_alone(values, mpai):
 @pytest.mark.parametrize(('values', 'value', 'expected'), [
     ((0.5, 1, 'a'), 1.0, 1),  # replaced by the stored value
     ((0.5, 1, 'a'), 'a', 'a'),
+    ((0, 1), False, 0),  # False == 0
     (range(5), 3, 3),
+    (range(5), True, 1),
 ])
 def test_discrete_check_returns_the_stored_value(values, value, expected):
     checked = Discrete(values)._check(value)
@@ -184,7 +190,10 @@ def test_fixed_sample_draws_nothing():
 
 
 def test_fixed_check_returns_the_fixed_value():
-    assert Fixed(1)._check(1.0) == 1
+    checked = Fixed(1)._check(1.0)
+
+    assert checked == 1
+    assert type(checked) is int  # the fixed value itself, not the equal value given
 
     with pytest.raises(ValueError, match='does not equal the fixed value'):
         Fixed(1)._check(2)

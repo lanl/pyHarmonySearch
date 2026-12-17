@@ -162,7 +162,7 @@ def harmony_search(
             num_runs: how many independent searches to run. The best harmony across all of them is returned.
             num_processes: how many processes to run them on. None means one per available CPU. It's capped at
                 num_runs, and with 1 the runs happen one after another in this process. With more than 1, the runs
-                happen on a multiprocessing pool, so fitness, violation, and the variables must be picklable (for
+                happen in a pool of worker processes, so fitness, violation, and the variables must be picklable (for
                 example, functions defined at the top level of a module, not lambdas), and the call must be under
                 if __name__ == '__main__': in a script. Under the spawn and forkserver start methods, the worker
                 processes must also be able to import the functions, so functions defined in an interactive session
@@ -176,8 +176,8 @@ def harmony_search(
         Raises TypeError or ValueError for an invalid argument, before any run starts. During a run, raises TypeError if
         fitness or violation doesn't return a number, ValueError if fitness returns NaN or violation returns a negative
         number or NaN, and whatever fitness or violation raises. With more than one process, the first run to fail
-        stops the others, and if a worker process ends unexpectedly (for example, killed for using too much memory),
-        raises concurrent.futures.process.BrokenProcessPool. Each of the other runs stops at its next fitness call.
+        stops the others, each at its next fitness call, and if a worker process ends unexpectedly (for example, killed
+        for using too much memory), raises concurrent.futures.process.BrokenProcessPool.
     """
     if not callable(fitness):
         if hasattr(fitness, 'get_fitness'):
@@ -206,6 +206,8 @@ def harmony_search(
     settings = _Settings(maximize=maximize, hms=hms, hmcr=hmcr, par=par, mpap=mpap, mpai=mpai, max_imp=max_imp)
 
     problem = (fitness, violation, variables, settings, initial_harmonies)
+    # Every run's seed is fixed here, before any run starts, so the results don't depend on which process does which
+    # run. Run 0 uses seed itself, so a single seeded run draws the same numbers as 1.5.0 did after random.seed(seed).
     master = Random(seed)
     run_seeds = [seed, *(master.getrandbits(64) for _ in range(num_runs - 1))]
     num_processes = min(num_processes, num_runs, _MAX_PROCESSES)
@@ -283,10 +285,12 @@ def _pickle(problem: tuple) -> bytes:
 
 
 def _key(harmony: Harmony, maximize: bool) -> tuple[float, float]:
-    # Deb's feasibility rules, as a sort key where smaller is better: violation first (0 for every feasible harmony),
-    # so feasible beats infeasible and lower violation beats higher, then fitness. Deb's rules ignore fitness between
-    # two infeasible harmonies; here it only breaks ties between equal violations.
-    return harmony.violation, -harmony.fitness if maximize else harmony.fitness
+    # The one place harmonies are compared. Deb's feasibility rules, as a sort key where smaller is better: violation
+    # first (0 for every feasible harmony), so feasible beats infeasible and lower violation beats higher, then fitness
+    # (negated when maximizing). Unlike adding a penalty to the fitness, this needs no penalty constant to tune. Deb's
+    # rules ignore fitness between two infeasible harmonies; here it only breaks ties between equal violations. Without
+    # a violation function, every violation is 0 and this compares fitness alone.
+    return harmony.violation, (-harmony.fitness if maximize else harmony.fitness)
 
 
 def _best(harmonies: Iterable[Harmony], maximize: bool) -> Harmony:
@@ -296,8 +300,9 @@ def _best(harmonies: Iterable[Harmony], maximize: bool) -> Harmony:
 class _Memory:
 
     """
-        The harmony memory. Each harmony's key and the position of the worst harmony are cached, so an improvisation
-        that doesn't get in costs O(1).
+        The harmony memory: hms harmonies, the search's working population. New harmonies are built from its values,
+        and a new harmony that beats the worst one replaces it, so the memory improves over time. Each harmony's key and
+        the position of the worst harmony are cached, so an improvisation that doesn't get in costs O(1).
     """
 
     __slots__ = ('harmonies', 'keys', 'maximize', 'worst')
@@ -317,7 +322,7 @@ class _Memory:
             memory. Rejecting duplicates keeps the memory diverse; the original paper doesn't address them.
         """
         key = _key(harmony, self.maximize)
-        if key < self.keys[self.worst]:
+        if key < self.keys[self.worst]:  # the O(1) check first; most new harmonies fail it, skipping the O(hms) scan
             values = harmony.values
             for other in self.harmonies:
                 if other.values == values:
@@ -331,12 +336,26 @@ def _run(fitness: Callable[[tuple], float], violation: Callable[[tuple], float] 
          variables: tuple[Variable, ...], settings: _Settings, initial_harmonies: tuple[tuple, ...] | None,
          seed: int, rng: Random | None = None) -> Run:
     """
-        One harmony search. rng is only given by tests; otherwise it's seeded with seed.
+        One harmony search, the algorithm of Geem et al. (2001). The analogy is a band improvising: each musician
+        (variable) plays a note (value), and the band remembers its best harmonies (solutions).
+
+        1. Fill the harmony memory with hms harmonies: random ones, or initial_harmonies.
+        2. Improvise a new harmony, one value per variable. With probability hmcr, take the value from a random harmony
+           in memory (memory consideration), and then, with probability par, nudge it (pitch adjustment; mpap and
+           mpai limit how far, see the variables). Otherwise, draw a random value (random selection). So hmcr trades
+           exploiting the memory against exploring, and par is a local search around what's remembered.
+        3. If the new harmony is better than the worst in memory, it replaces it (see _Memory.add()).
+        4. Repeat steps 2 and 3 max_imp times, and return the best harmony in memory.
+
+        rng is only given by tests; otherwise it's seeded with seed. The random draws (hmcr, then the memory position,
+        then par, then the variable's own draws) are in the same order as 1.5.0, so seeded runs reproduce it exactly.
     """
     if rng is None:
         rng = Random(seed)
 
     def evaluate(values: tuple) -> Harmony:
+        # Calls fitness, then violation, on the same tuple (documented, so users can cache work they share), and checks
+        # what they return, so a bad value fails here rather than as a confusing comparison error later.
         f = fitness(values)
         try:
             nan = math.isnan(f)
@@ -364,25 +383,27 @@ def _run(fitness: Callable[[tuple], float], violation: Callable[[tuple], float] 
     hms, hmcr, par = settings.hms, settings.hmcr, settings.par
     if initial_harmonies is None:
         initial_harmonies = [tuple(variable._sample(rng) for variable in variables) for _ in range(hms)]
+    # The initial memory isn't deduplicated: when hms exceeds the number of possible harmonies, that would never end.
     memory = _Memory([evaluate(values) for values in initial_harmonies], settings.maximize)
     harmonies = memory.harmonies  # updated in place
     history = [tuple(harmonies)]
 
-    variables = tuple(enumerate(variables))
+    indexed_variables = tuple(enumerate(variables))
     for num_imp in range(1, settings.max_imp + 1):
         values = []
-        for i, variable in variables:
+        for i, variable in indexed_variables:
             if isinstance(variable, Fixed):
-                values.append(variable.value)
+                values.append(variable.value)  # no random draws, so a Fixed variable doesn't shift the others' draws
             elif rng.random() < hmcr:
-                # memory consideration, then maybe pitch adjustment
+                # memory consideration: the value this variable has in a random harmony from memory
                 value = harmonies[rng.randrange(hms)].values[i]
+                # pitch adjustment: sometimes move that value a little
                 values.append(variable._adjust(value, rng, settings) if rng.random() < par else value)
             else:
                 values.append(variable._sample(rng))  # random selection
         memory.add(evaluate(tuple(values)))
         if num_imp % hms == 0:
-            history.append(tuple(harmonies))
+            history.append(tuple(harmonies))  # a snapshot; the Harmony objects are immutable, so sharing them is safe
 
     return Run(best=_best(harmonies, settings.maximize), memory=tuple(harmonies), history=tuple(history), seed=seed)
 

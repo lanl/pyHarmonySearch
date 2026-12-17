@@ -137,6 +137,8 @@ class Discrete:
         return self.values[rng.randrange(len(self.values))]
 
     def _adjust(self, value: Any, rng: Random, settings: Any) -> Any:
+        # How many positions the value can move down and up, at most mpai, without leaving the list. If it can move both
+        # ways, a fair coin picks; at either end, it moves inward. The draws match 1.x, so seeded searches reproduce it.
         index = self._index(value)
         max_down = min(settings.mpai, index)
         max_up = min(settings.mpai, len(self.values) - index - 1)

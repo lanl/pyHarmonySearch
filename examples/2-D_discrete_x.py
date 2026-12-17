@@ -43,12 +43,9 @@ variables = [Discrete(range(-100, 101)), Continuous(-1000, 1000)]
 
 settings = {
     'maximize': True,
-    'hms': 100,
-    'hmcr': 0.75,
-    'par': 0.5,
-    'mpap': 0.25,
-    'mpai': 10,
-    'max_imp': 50000,
+    'mpap': 0.01,  # small moves (see 2-D_continuous_seed.py), so values close in on the optimum
+    'mpai': 10,  # moves of up to 10 integers, so x crosses its 201 values faster than with the default 1
+    'max_imp': 50000,  # 5 times the default, to refine the optimum to about 5 decimal places
 }
 
 if __name__ == '__main__':
@@ -56,5 +53,5 @@ if __name__ == '__main__':
     print(f'Elapsed time: {result.elapsed_time}')
     print(f'Best harmony: {result.best.values}')
     print(f'Best fitness: {result.best.fitness}')
-    print('Final harmony memory of the first run:')
-    pprint(sorted(result.runs[0].memory, key=lambda harmony: -harmony.fitness))
+    print('Best 5 harmonies in the final memory of the first run:')
+    pprint(sorted(result.runs[0].memory, key=lambda harmony: harmony.fitness, reverse=True)[:5])

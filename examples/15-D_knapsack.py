@@ -62,9 +62,9 @@ variables = [Discrete((0, 1))] * len(WEIGHTS)  # every item is either left out (
 
 settings = {
     'maximize': True,
-    'hms': 50,
-    'hmcr': 0.9,
-    'par': 0.3,
+    'hms': 20,  # a smaller memory than the default 30 converges faster
+    'hmcr': 0.95,  # mostly recombine the memory's selections, with few random bits
+    'par': 0.1,  # a pitch adjustment flips a bit, so a high par mostly breaks up good selections
     'mpai': 1,  # with only 2 values, 1 is enough to flip the bit
     'max_imp': 10000,
 }

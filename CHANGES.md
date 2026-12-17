@@ -29,6 +29,11 @@ New features:
 Other changes:
 * Speed up the search loop about 5 times, and reduce memory use, by caching the worst harmony and sharing harmonies between history snapshots instead of deep-copying them.
 * Rewrite the examples and tests for the new API.
+* Replace the 5-D linear system example's equations with a well-conditioned system that has the same solution. Harmony search couldn't solve the original system with any settings tried.
+* Retune the knapsack example, so that each run finds the optimum about 93% of the time instead of about 50%.
+* Retune the 2-D examples, except 2-D_continuous_seed.py, which still reproduces 1.x's result. With a smaller `mpap`, they get within about 1e-5 of the optimum instead of about 0.01.
+* Show in the pressure vessel example how to repeat the best run from its seed.
+* Add a map-coloring example that uses `Discrete` variables with non-numeric values.
 
 ## 1.5.0 (2026-11-02)
 * Drop Python 3.10 support and below (EOL).

@@ -215,8 +215,9 @@ def test_same_seed_gives_the_same_result():
 def test_runs_in_one_search_differ():
     result = harmony_search(total, VARIABLES, seed=7, num_runs=3, num_processes=1, **SMALL)
 
-    assert result.runs[0].seed == 7
-    assert len({run.seed for run in result.runs}) == 3
+    # Run 0 uses the seed itself, and the later runs use 64-bit seeds drawn from a generator seeded with it.
+    master = random.Random(7)
+    assert [run.seed for run in result.runs] == [7, master.getrandbits(64), master.getrandbits(64)]
     assert len({run.memory for run in result.runs}) == 3
 
 
@@ -462,8 +463,11 @@ def test_harmony_search_with_real_pool():
 
 
 def test_real_pool_reports_a_failed_run():
-    with pytest.raises(ValueError, match='fitness returned NaN'):
+    with pytest.raises(ValueError, match='fitness returned NaN') as info:
         harmony_search(nan, VARIABLES, num_runs=2, num_processes=2, **SMALL)
+
+    # It's raised from the worker's traceback, so the user sees where in the run it happened.
+    assert ', in evaluate\n' in str(info.value.__cause__)
 
 
 # The tests below run their searches in a separate Python process, so a regression fails the test instead of hanging
@@ -498,7 +502,6 @@ def test_real_pool_reports_errors_instead_of_hanging(fitness, message):
     # Regression test: with multiprocessing.Pool, each of these made the search wait forever.
     out, err = finish(start_python(f"""
 import sys
-import threading
 sys.path.insert(0, 'tests')
 from helpers import {fitness}
 from pyharmonysearch import Continuous, harmony_search
@@ -537,7 +540,6 @@ def test_the_first_failed_run_stops_the_others(tmp_path):
     # One run fails at once. The other would take hours, unless it sees the stop flag.
     out, err = finish(start_python("""
 import sys
-import threading
 sys.path.insert(0, 'tests')
 from helpers import fail_in_one_run
 from pyharmonysearch import Continuous, harmony_search
@@ -558,7 +560,6 @@ def test_ctrl_c_stops_the_search(start_method):
     process = start_python(f"""
 import multiprocessing
 import sys
-import threading
 sys.path.insert(0, 'tests')
 from helpers import announce_and_sleep
 from pyharmonysearch import Continuous, harmony_search

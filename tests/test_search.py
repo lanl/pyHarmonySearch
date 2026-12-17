@@ -93,9 +93,15 @@ def test_discrete_improvisation_uses_the_discrete_operators():
 
 
 def test_fixed_variable_draws_no_random_numbers():
-    memory = run([Fixed(7)], rng=ScriptedRandom(), initial=[[7]] * 3, max_imp=5).memory
+    # The draws for the two Continuous variables: random() >= hmcr, then uniform's draw, for each. Fixed(7) between
+    # them takes none, or the second variable would get the wrong ones (and the last draw would raise StopIteration).
+    rng = ScriptedRandom(randoms=[0.5, 0.25, 0.5, 0.75])
+    evaluated = []
 
-    assert [harmony.values for harmony in memory] == [(7,)] * 3
+    run([Continuous(0, 10), Fixed(7), Continuous(0, 10)], rng=rng, initial=[[0, 7, 0]] * 3,
+        fitness=lambda values: evaluated.append(values) or 0, max_imp=1, hmcr=0.5)
+
+    assert evaluated[-1] == (2.5, 7, 7.5)
 
 
 @pytest.mark.parametrize(('hmcr', 'par', 'considered', 'adjusted'), [(0, 0, False, False), (1, 0, True, False),
@@ -162,9 +168,10 @@ def test_violation_is_called_after_fitness_on_the_same_values():
 
 
 def test_harmonies_record_fitness_and_violation():
-    memory = run([Continuous(0, 10)], initial=INITIAL, violation=excess, fitness=lambda values: -values[0]).memory
+    memory = run([Continuous(0, 20)], initial=[[0], [15], [12]], violation=excess,
+                 fitness=lambda values: -values[0]).memory
 
-    assert memory == (Harmony((0,), 0, 0), Harmony((5,), -5, 0), Harmony((3,), -3, 0))
+    assert memory == (Harmony((0,), 0, 0), Harmony((15,), -15, 5), Harmony((12,), -12, 2))
 
 
 @pytest.mark.parametrize('fitness', [float('inf'), float('-inf')])
@@ -238,9 +245,9 @@ def test_memory_replaces_the_worst_with_a_better_harmony(maximize, candidate, re
 @pytest.mark.parametrize('maximize', [True, False], ids=['maximize', 'minimize'])
 @pytest.mark.parametrize(('worst', 'candidate', 'replaces'), [
     ((10, 1), (-10, 0), True),  # feasible beats infeasible, whatever the fitness
-    ((10, 0), (-10, 1), False),
-    ((0, 3), (0, 2), True),  # between infeasible harmonies, lower violation wins, whatever the fitness
-    ((0, 2), (0, 3), False),
+    ((10, 0), (1000, 1), False),
+    ((10, 3), (-10, 2), True),  # between infeasible harmonies, lower violation wins, whatever the fitness
+    ((-10, 2), (10, 3), False),
 ])
 def test_memory_orders_by_deb_rules(maximize, worst, candidate, replaces):
     sign = 1 if maximize else -1  # the fitness values above are written for maximizing
@@ -291,12 +298,17 @@ def test_history_has_a_snapshot_every_hms_improvisations(hms, max_imp, expected_
 
 
 def test_history_snapshots_are_not_changed_by_later_improvisations():
-    # Regression test for #16. Every random improvisation (>= 0) beats these initial harmonies, so the memory is fully
-    # replaced.
-    result = run([Continuous(0, 10)], rng=Random(0), initial=[[-100], [-101], [-102]], max_imp=6, hmcr=0)
+    # Regression test for #16. Maximizing, the six random selections 0.1, ..., 0.6 each beat the worst harmony and
+    # replace it, so the memory changes after every improvisation, but each snapshot keeps the memory as it was.
+    rng = ScriptedRandom(randoms=[r for i in range(1, 7) for r in (0.5, i / 10)])  # random() >= hmcr, then uniform's
 
-    assert [harmony.values for harmony in result.history[0]] == [(-100,), (-101,), (-102,)]
-    assert all(harmony.fitness >= 0 for harmony in result.memory)
+    result = run([Continuous(0, 1)], rng=rng, initial=[[-1], [-2], [-3]], max_imp=6, hmcr=0)
+
+    assert [[harmony.values[0] for harmony in snapshot] for snapshot in result.history] == [
+        [-1, -2, -3],
+        [0.3, 0.2, 0.1],  # 0.1 replaced -3, 0.2 replaced -2, then 0.3 replaced -1
+        [0.6, 0.5, 0.4],
+    ]
 
 
 def test_history_shares_harmonies_with_memory():

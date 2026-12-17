@@ -26,8 +26,9 @@
 # Maximize f(x, y) = -(x^2 + (y + 1)^2) + 4 with continuous x and y in [-1000, 1000]. The maximum is 4 at (0, -1).
 #
 # This example demonstrates supplying the initial harmony memory: hms rows of values, here random integers, instead of
-# letting the search draw them. The same seed generates the initial harmonies and seeds the search, so the result is
-# the same every time.
+# letting the search draw them. In practice, this lets a search start from known good solutions, such as a previous
+# search's final memory ([harmony.values for harmony in run.memory]). The same seed generates the initial harmonies and
+# seeds the search, so the result is the same every time.
 
 import random
 
@@ -42,12 +43,10 @@ def fitness(values):
 variables = [Continuous(-1000, 1000), Continuous(-1000, 1000)]
 
 settings = {
+    'hms': 30,  # the default, given here because initial_harmonies needs exactly hms rows
     'maximize': True,
-    'hms': 100,
-    'hmcr': 0.75,
-    'par': 0.5,
-    'mpap': 0.25,
-    'max_imp': 50000,
+    'mpap': 0.01,  # small moves (see 2-D_continuous_seed.py), so values close in on the optimum
+    'max_imp': 50000,  # 5 times the default, to refine the optimum to about 5 decimal places
     'seed': 8675309,
 }
 

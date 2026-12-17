@@ -31,10 +31,9 @@
 #     The minimum is 0 at x = (0, ..., 0).
 #
 # This example demonstrates a configurable number of dimensions n (NUM_DIMENSIONS), tuning for a multimodal problem, and
-# printing convergence from a run's history. Plain HS can stall in a neighboring local minimum (fitness near 1, with
-# one coordinate near +/-1 instead of 0): once the memory agrees on that coordinate, small pitch adjustments can't
-# climb out, and only random selection can. A lower hmcr makes random selection more frequent, and a larger max_imp
-# gives it more chances.
+# printing convergence from a run's history. The global minimum's basin is only about 1 wide (|x_i| < 0.5), so the
+# setting that matters is mpap: with the default 0.1, a pitch adjustment can move a value by up to about 0.5, so values
+# keep jumping out of the basin and about half the runs end above 0.5. With 0.02, the moves are small enough to settle.
 #
 # Reference: H. Mühlenbein, M. Schomisch, and J. Born, Parallel Computing, 1991.
 
@@ -55,8 +54,8 @@ settings = {
     'hms': 30,
     'hmcr': 0.9,
     'par': 0.3,
-    'mpap': 0.02,
-    'max_imp': 50000,
+    'mpap': 0.02,  # see above
+    'max_imp': 50000,  # 10 dimensions need more improvisations than the default 10000
 }
 
 if __name__ == '__main__':

@@ -1,44 +1,85 @@
 # AGENTS.md
 
-Pure-Python harmony search optimizer. The package uses only the standard library and needs Python >=3.11 (`pyproject.toml`). Keep it that way: no NumPy or other runtime dependencies (pytest/ruff are dev-only extras).
+Pure-Python harmony search (HS) optimizer, used largely as a learning tool, so clear comments and docs matter as much as the code. Standard library only, Python >=3.11: no runtime dependencies (pytest, pytest-cov and ruff are the `dev` extra).
+
+## Commands
+- Setup: `pip install -e ".[dev]"`. Use `.venv/bin/` if a local venv exists.
+- Check: `ruff check` and `pytest` from the repo root; CI runs both. pytest enforces 100% **branch** coverage, so every new branch needs a test.
+- Single test: `pytest --no-cov tests/test_api.py::test_worker_runs_search`. Without `--no-cov`, the coverage threshold fails any partial run.
+- Real output: `cd examples && PYTHONPATH=.. python 2-D_continuous_seed.py`. It's a single seeded run and must print best fitness 3.9992441742581275, the same as 1.5.0. Most other examples use every CPU and take seconds. The pressure vessel should be feasible near 6060-6100, and the knapsack should find 1458 at weight 749.
 
 ## Layout
-- `pyharmonysearch/search.py`: the algorithm and the public results.
-  - `harmony_search(fitness, variables, *, ...)` validates every argument up front, then does `num_runs` independent runs: in-process when the process count (capped at `num_runs`) is 1, otherwise on a `ProcessPoolExecutor` (`_run_in_processes()`).
-  - `_run()` is one search; `_Memory` is the harmony memory; `_key()` is the ordering; `_worker()` is the module-level function each worker process runs.
-  - `Harmony` (NamedTuple), `Run` and `Result` (frozen slots dataclasses) are the results. `_Settings` carries the tuning params to `_run()` and to the variables' `_adjust()`.
-- `pyharmonysearch/variables.py`: `Continuous`, `Discrete`, `Fixed` (frozen slots dataclasses). Each implements the private `_sample(rng)`, `_adjust(value, rng, settings)` (not `Fixed`), and `_check(value)` (validates an `initial_harmonies` value and returns the value to store). `_run()` special-cases `Fixed` so it draws no random numbers.
+- `pyharmonysearch/search.py`: `harmony_search()` validates every argument up front, then does `num_runs` independent runs. With one process it runs them in-process; otherwise it uses a `ProcessPoolExecutor` (`_run_in_processes()`). It also defines:
+  - `_run()`: one search.
+  - `_Memory`: the harmony memory.
+  - `_key()`: the ordering.
+  - `_worker()`: the function each worker process runs.
+  - The results: `Harmony`, `Run` and `Result`.
+- `pyharmonysearch/variables.py`: `Continuous`, `Discrete` and `Fixed`. Each implements the private methods `_sample(rng)`, `_adjust(value, rng, settings)` (not `Fixed`) and `_check(value)`, which validates an `initial_harmonies` value and returns the value to store.
 - `pyharmonysearch/__init__.py`: exports, plus a module `__getattr__` that raises `ImportError` with a migration hint for names removed in 2.0.
-- `examples/*.py` and `README.md`: the usage docs. When you add an example, add a row to the matching table in the README's EXAMPLES section, plus a REFERENCES entry if it comes from the literature.
+- `examples/*.py`: the main teaching material.
+  - Each starts with a comment stating the problem and its optimum in plain language, then what it demonstrates.
+  - Each setting that isn't a default gets a short comment saying why.
+  - A new example needs a row in the README's EXAMPLES table, plus a REFERENCES entry if it comes from the literature.
 
-## Gotchas
-- With more than one process, `fitness`, `violation`, and the variables must be picklable (top-level functions). `_pickle()` pickles the problem once, before creating a pool, and raises a clear `TypeError` if it can't. Each `_worker()` unpickles it itself, so a function the worker can't import (one defined in `__main__` with no file, e.g. Jupyter or `python -c`, under spawn/forkserver) raises a clear `TypeError` instead of a bare `BrokenProcessPool`. Calls that create a pool must sit under `if __name__ == '__main__':`.
-- Seeded runs reproduce 1.5.0 exactly (no `Fixed`, one run): keep the order of random draws (hmcr, then `randrange(hms)`, then par, then the operator's draws) and the continuous update's `(distance) * r * mpap` order. `randrange(n)` draws the same as 1.x's `randint(0, n-1)`. Run 0 is seeded with `seed` itself; later runs get `master.getrandbits(64)` seeds. Never touch the global `random` module.
-- Ordering is the single key `_key() = (violation, ±fitness)`, smaller is better: Deb's feasibility rules, with fitness breaking ties between equal violations. Worst is the max key (first on ties), best the min key (first on ties), and a new harmony replaces the worst only if its key is strictly smaller and its values aren't already in memory. `_Memory` caches the keys and the worst index and checks the key before the O(hms) duplicate scan; keep that order for speed. The initial memory isn't deduplicated (deduplicating could hang when `hms` exceeds the number of possible harmonies).
-- History snapshots are tuples that share immutable `Harmony` objects; that's why there's no deepcopy. Don't make harmonies mutable.
-- Fitness then violation are called in that order on the same tuple (documented, so users can cache shared work). NaN fitness and a violation that isn't `>= 0` raise.
-- `Discrete` keeps a `range` as is and looks values up with `range.index(operator.index(v))`; a float lookup in a range is a slow linear scan. Other values go in a dict, and `len(dict) == len(values)` catches equal-but-different values like `0`/`False` and `0.0`/`-0.0`.
-- Adding a field to `Run` or `Result` means updating `_run()` or `harmony_search()` and the Results section of `README.md`. `Result.elapsed_time` is `compare=False` so seeded results compare equal.
-- Multiprocessing is `_run_in_processes()`, on a `concurrent.futures.ProcessPoolExecutor`. Don't go back to `multiprocessing.Pool`: it waits forever when a worker process dies (SIGKILL, the OOM killer, `os._exit()`), while the executor raises `BrokenProcessPool`, which the parent rewraps with an explanation.
-  - **Never kill or terminate the workers** (not through `executor._processes`, and not with 3.14's `terminate_workers()`/`kill_workers()`). A worker killed while holding a shared queue lock, or halfway through writing a result, hangs the rest of the pool; it happened in 2-9 of 60 tries with 200 runs on 22 processes. To stop early, the parent sets a shared stop flag (`multiprocessing.RawValue('b', 0)`, a fresh one per search, passed through `_init_worker`) and calls `shutdown(wait=False, cancel_futures=True)`. Running runs raise `_Stopped` at their next fitness call (`_worker()` wraps fitness, so `_run()` and its random draws are untouched); the `with` block then waits for them.
-  - Workers handle SIGINT with `_interrupt_run()` (unless SIGINT was already ignored, e.g. in a background job): it raises `KeyboardInterrupt` only while `_in_run` is true (during `_run()`), so a slow fitness call stops at once, and ignores it otherwise, so Ctrl+C can't interrupt a worker while it's using the queues. The parent gets its own `KeyboardInterrupt` and stops the search.
-  - Everything that comes back from `_worker()` must unpickle in the parent; otherwise the executor reports a broken pool and hides the real error. So `_worker()` pickles the `Run` itself (the parent unpickles it and raises a clear `TypeError` if it can't), and wraps every exception from loading the problem or doing the run, `KeyboardInterrupt` and `SystemExit` included, in a `_RunError` holding the pickled exception and its description; the parent re-raises the original, or a `RuntimeError` with the description if it can't be unpickled.
-  - Don't create multiprocessing objects at import time: that fixes the start method (a later `set_start_method()` raises). `_stop_flag` is `None` in the parent; the serial path calls `_run()` directly and never touches it.
-  - `_MAX_PROCESSES` caps the pool at 61 on Windows, the executor's limit there.
+## Invariants
+- **Seeded runs reproduce 1.5.0 exactly** (one run, no `Fixed`); `test_seeded_run_reproduces_1_5_0` pins this.
+  - Keep the order of random draws: hmcr, then `randrange(hms)` (which draws the same as 1.x's `randint(0, hms - 1)`), then par, then the variable's own draws. `Fixed` draws nothing.
+  - Keep the continuous update's `(distance) * r * mpap` multiplication order, so the floats match.
+  - Run 0 is seeded with `seed`; later runs get `Random(seed).getrandbits(64)` seeds. Never use the global `random` module.
+- **Ordering is one key**, `_key() = (violation, ±fitness)`, where smaller is better. That's Deb's feasibility rules, with fitness breaking ties between equal violations.
+  - Worst is the max key and best is the min key; on ties, the first one counts.
+  - A new harmony replaces the worst only if its key is strictly smaller and its values aren't already in memory.
+  - `_Memory.add()` checks the cached key before the O(hms) duplicate scan, for speed.
+  - The initial memory isn't deduplicated: when `hms` exceeds the number of possible harmonies, deduplicating would never finish.
+- **Harmonies are immutable**, so history snapshots share them instead of deep-copying.
+- **Fitness, then violation**, are called in that order on the same tuple. This is documented, so users can cache shared work. NaN fitness and a negative or NaN violation raise `ValueError`.
+- **`Discrete` lookups:** a `range` is kept as is and looked up with `range.index(operator.index(v))`, because a float lookup in a range is a linear scan. Other values go in a dict, and `len(dict) == len(values)` rejects equal-but-different values such as `0`/`False` and `0.0`/`-0.0`.
+- **New `Run` or `Result` fields** need updates in `_run()` or `harmony_search()` and in the README's Results section. `Result.elapsed_time` is `compare=False`, so seeded results compare equal.
 
-## Testing / verification
-- Setup: `pip install -e ".[dev]"`. Then `ruff check` and `pytest` from the repo root (CI runs both). pytest enforces 100% **branch** coverage via `fail_under`, so any new branch needs a test. Use `.venv/bin/` if a local venv exists. Single test: `pytest --no-cov tests/test_api.py::test_worker_runs_search` (without `--no-cov`, the coverage threshold fails any partial run).
-- `tests/test_variables.py` covers the variables; `tests/test_search.py` covers a single run (operators, memory, Deb ordering, history); `tests/test_api.py` covers `harmony_search()` (validation, seeding, results, pools, `_worker()`, exports).
-- Test helpers that must cross process boundaries live in `tests/helpers.py` and are imported as `from helpers import ...`. This works because pytest's `pythonpath = ["tests"]` puts `tests/` on `sys.path` (`--import-mode=importlib` doesn't add it). Functions defined inside test files can't be pickled by spawn/forkserver workers (forkserver is the Linux default from Python 3.14).
-- `_run()` takes an optional `rng`; tests pass `helpers.ScriptedRandom` (scripted `random()` and integer draws; an unscripted draw raises `StopIteration`) instead of monkeypatching. `hmcr`/`par` of 0 or 1 make those branches deterministic without scripting.
-- Tests get the module with `importlib.import_module('pyharmonysearch.search')` and monkeypatch `ProcessPoolExecutor` and `as_completed` (with `FakeExecutor`, through the `fake_executor` fixture), `_run`, `_worker`, or `os.process_cpu_count` on it.
-- `FakeExecutor` runs each task in the test process when its result is awaited (last first, so results arrive out of order). An autouse fixture in `tests/test_api.py` gives each test a fresh `search._stop_flag` (restored to `None` afterward), so `_worker()` can be called directly. Coverage doesn't follow worker processes, so worker-side code needs in-process tests; the real-process tests (dead worker, Ctrl+C, an early failure stopping a slow run) run in a subprocess with a timeout, so a regression fails instead of hanging the suite.
-- `test_seeded_run_reproduces_1_5_0` pins a value computed with the 1.5.0 code; if it changes, seeded reproduction of 1.x broke.
-- Ruff config (rules, 120 cols, single quotes) is in `pyproject.toml`. There's no `ruff format` check.
-- CI (`.github/workflows/tests.yml`) runs on Ubuntu only, against every maintained CPython.
-- `tests/test_examples.py` imports every `examples/*.py` without running `__main__` and runs it briefly. Each example must define module-level `fitness`, `variables`, and a `settings` dict (plus `violation` if constrained); `settings` must not contain `num_runs`, which the main block passes. Keep the search under `if __name__ == '__main__':`.
-- To check real output, run the examples from `examples/` with the repo root on `PYTHONPATH`. Use `PYTHONPATH=.. python 2-D_continuous_seed.py`. That one is fast and seeded, with a single run. Expect best fitness 3.9992441742581275 (the same as 1.5.0). The others use every CPU and take seconds; the pressure vessel should be feasible near 6060-6100 and the knapsack should find 1458 at weight 749.
+## Multiprocessing
+These rules come from hangs found in testing; don't relax them.
+- **Use `concurrent.futures.ProcessPoolExecutor`, not `multiprocessing.Pool`.** `Pool` waits forever when a worker dies (SIGKILL, the OOM killer, `os._exit()`). The executor raises `BrokenProcessPool`, which the parent rewraps with an explanation.
+- **Never kill or terminate workers.** That covers `executor._processes` and 3.14's `terminate_workers()` and `kill_workers()`. A worker killed while it holds a queue lock, or partway through writing a result, hangs the rest of the pool.
+  - To stop early, the parent sets a shared stop flag, then calls `shutdown(wait=False, cancel_futures=True)`.
+    - The flag is a `multiprocessing.RawValue('b', 0)`, made fresh for each search and passed to the workers through `_init_worker`.
+    - `_worker()` wraps fitness, so a running run raises `_Stopped` at its next fitness call and `_run()`'s draws are untouched.
+  - The `with` block then waits for the runs still going.
+- **Ctrl+C:** workers handle SIGINT with `_interrupt_run()`, unless SIGINT was already ignored.
+  - It raises `KeyboardInterrupt` only while `_in_run` is true, so a slow fitness call stops at once.
+  - Otherwise it ignores the signal, so a worker isn't interrupted while it's using the queues. The parent gets its own `KeyboardInterrupt` and stops the search.
+- **Everything a worker returns must unpickle in the parent.** Otherwise the executor reports a broken pool and hides the real error.
+  - `_worker()` pickles the `Run` itself. If the parent can't unpickle it, the parent raises a clear `TypeError`.
+  - `_worker()` wraps every exception in a `_RunError`, including `KeyboardInterrupt` and `SystemExit`. The parent re-raises the original exception, or raises a `RuntimeError` with the original's description if the original won't unpickle.
+- **Picklability:** `_pickle()` pickles the problem once, before any pool exists, and raises a clear `TypeError` if it can't. Each worker unpickles the problem itself, so under spawn or forkserver, a function the worker can't import (such as one defined in Jupyter) raises a clear `TypeError` instead of `BrokenProcessPool`.
+- **No multiprocessing objects at import time.** Creating one fixes the start method, and a later `set_start_method()` then raises. `_stop_flag` is `None` in the parent, and the serial path never touches it.
+- **Windows:** `_MAX_PROCESSES` caps the pool at 61, the executor's limit there.
+
+## Tests
+- Where things are tested:
+  - `tests/test_variables.py`: the variables.
+  - `tests/test_search.py`: a single run (operators, memory, Deb ordering, history).
+  - `tests/test_api.py`: `harmony_search()` (validation, seeding, results, pools, `_worker()`, exports).
+  - `tests/test_examples.py`: imports each example without running its `__main__` block and does a short search. So every example must define module-level `fitness`, `variables` and a `settings` dict, plus `violation` if it's constrained. `settings` must not include `num_runs`, and the search must stay under `if __name__ == '__main__':`.
+- Anything that crosses a process boundary goes in `tests/helpers.py`, imported as `from helpers import ...`. pytest's `pythonpath = ["tests"]` makes that work, while functions defined in test files can't be pickled for spawn/forkserver workers. Forkserver is the Linux default from 3.14.
+- Make randomness deterministic by passing `_run(..., rng=helpers.ScriptedRandom(...))`, not by monkeypatching. An unscripted draw raises `StopIteration`. Setting `hmcr` or `par` to 0 or 1 makes those branches deterministic with no script at all.
+- Pool logic is tested in-process, because coverage doesn't follow worker processes.
+  - Get the module with `importlib.import_module('pyharmonysearch.search')`, then monkeypatch `ProcessPoolExecutor` and `as_completed` (the `fake_executor` fixture), `_run`, `_worker` or `os.process_cpu_count` on it.
+  - `FakeExecutor` runs each task when its result is awaited, last task first, so results arrive out of order.
+  - An autouse fixture gives each test a fresh `_stop_flag`.
+- Real-process tests (a dead worker, Ctrl+C, an early failure stopping a slow run) run in a subprocess with a timeout, so a regression fails instead of hanging the suite.
+
+## Style
+- Ruff (120 columns, single quotes) is configured in `pyproject.toml`. There's no `ruff format` check.
+- Every `.py` file starts with the Triad National Security BSD license header, after the shebang in `examples/`.
+- Comment what isn't obvious from the code, and why. Readers are often learning HS.
 
 ## Releases
-- When you bump the version, update `version` in `pyproject.toml` and add an entry to `CHANGES.md`. If you add or drop a supported Python version, also update `requires-python`, the classifiers, the CI matrix, and the REQUIREMENTS line in `README.md`.
-- Every `.py` file starts with the Triad National Security BSD license header (after the shebang in `examples/`). Keep it on new files.
+- `CHANGES.md` lists user-visible changes and doesn't mention README edits.
+- To release:
+  1. Set `version` in `pyproject.toml`.
+  2. Date the CHANGES.md heading.
+  3. Push a `vX.Y.Z` tag.
+
+  The publish workflow checks that the tag matches the version, then takes the release notes from that version's CHANGES.md section.
+- Adding or dropping a Python version means updating `requires-python`, the classifiers, the CI matrix (`.github/workflows/tests.yml`, Ubuntu only) and the README's REQUIREMENTS line.

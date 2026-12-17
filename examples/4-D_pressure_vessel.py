@@ -47,8 +47,9 @@
 # This example demonstrates mixed discrete and continuous variables and inequality constraints. The violation function
 # returns the total amount by which a design breaks the constraints, and harmonies are compared with Deb's feasibility
 # rules: any feasible design beats any infeasible one, and between infeasible designs, the smaller violation wins. g3 is
-# in cubic inches, so it and g4 are divided by their limits before summing; otherwise g3 would swamp the others. Expect
-# results somewhat above the best known value.
+# in cubic inches, so it and g4 are divided by their limits before summing; otherwise g3 would swamp the others. A
+# typical single run ends about 15% above the best known value, so the example takes the best of 200 runs, which
+# usually comes within 1%, and then uses that run's seed to repeat it on its own.
 #
 # Reference: E. Sandgren, Journal of Mechanical Design, 1990. Solved with HS in K. S. Lee and Z. W. Geem, Computer
 # Methods in Applied Mechanics and Engineering, 2005 (they reported 7198.433; the best known value is from later work).
@@ -84,10 +85,10 @@ thicknesses = Discrete([0.0625 * k for k in range(1, 100)])
 variables = [thicknesses, thicknesses, Continuous(10, 200), Continuous(10, 200)]
 
 settings = {
-    'hms': 10,
+    'hms': 10,  # a small memory converges fast, and the 200 runs make up for the runs that converge badly
     'hmcr': 0.8,
     'par': 0.4,
-    'mpap': 0.02,
+    'mpap': 0.02,  # small moves, since the optimum lies on the g1 and g3 boundaries
     'mpai': 2,
     'max_imp': 10000,
 }
@@ -99,3 +100,10 @@ if __name__ == '__main__':
     print(f'Best fitness: {result.best.fitness}')
     print(f'Feasible: {result.best.feasible}')
     print('Best known: 6059.714 at (0.8125, 0.4375, 42.098446, 176.636596)')
+
+    # Every run's seed is recorded, so the best run can be repeated on its own, for example to study its history.
+    best_run = next(run for run in result.runs if run.best == result.best)
+    repeat = harmony_search(fitness, variables, violation=violation, **settings, seed=best_run.seed, num_runs=1)
+    print(f'Best run repeated with seed={best_run.seed}: best fitness {repeat.best.fitness}, '
+          f'same harmony: {repeat.best == best_run.best}')
+    print(f'To repeat all {len(result.runs)} runs: seed={result.seed}')

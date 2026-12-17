@@ -40,11 +40,8 @@ variables = [Fixed(0.5), Continuous(-1000, 1000)]
 
 settings = {
     'maximize': True,
-    'hms': 100,
-    'hmcr': 0.75,
-    'par': 0.5,
-    'mpap': 0.25,
-    'max_imp': 50000,
+    'mpap': 0.01,  # small moves (see 2-D_continuous_seed.py), so values close in on the optimum
+    'max_imp': 50000,  # 5 times the default, to refine the optimum to about 5 decimal places
 }
 
 if __name__ == '__main__':
