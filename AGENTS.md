@@ -82,4 +82,4 @@ These rules come from hangs found in testing; don't relax them.
   3. Push a `vX.Y.Z` tag.
 
   The publish workflow checks that the tag matches the version, then takes the release notes from that version's CHANGES.md section.
-- Adding or dropping a Python version means updating `requires-python`, the classifiers, the CI matrix (`.github/workflows/tests.yml`, Ubuntu only) and the README's REQUIREMENTS line.
+- Adding or dropping a Python version means updating `requires-python`, the classifiers, the CI matrix (`.github/workflows/tests.yml`, Ubuntu only) and the README's INSTALL line.

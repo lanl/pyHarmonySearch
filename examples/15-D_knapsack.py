@@ -36,8 +36,8 @@
 # doesn't, and between overweight selections, the lighter one wins. With only 2^15 possible selections, the instance is
 # small enough to brute-force, so the optimum above is known to be the true optimum.
 #
-# Reference: instance P07 (from Kreher and Stinson) in John Burkardt's KNAPSACK_01 test data
-# (https://people.sc.fsu.edu/~jburkardt/datasets/knapsack_01/knapsack_01.html).
+# Reference: instance P07 (from Kreher and Stinson) in John Burkardt's KNAPSACK_01 test data, archived at
+# https://web.archive.org/web/20210227021549/https://people.sc.fsu.edu/~jburkardt/datasets/knapsack_01/knapsack_01.html.
 
 from pyharmonysearch import Discrete, harmony_search
 

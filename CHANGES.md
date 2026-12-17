@@ -1,39 +1,33 @@
 # Changes
 
 ## 2.0.0 (unreleased)
-Version 2.0 is a redesign with a new API; see "Migrating from 1.x" in the README. 1.x is no longer maintained; pin `pyharmonysearch<2` to keep using it.
+Version 2.0 is a redesign with a new API; see "Migrating from 1.x" in the README (https://github.com/lanl/pyHarmonySearch#migrating-from-1x). 1.x is no longer maintained; pin `pyharmonysearch<2` to keep using it.
 
 Breaking changes:
-* Describe a problem with a fitness function and a list of variables (`Continuous(lower, upper)`, `Discrete(values)`, and `Fixed(value)`), and pass the settings (`hms`, `hmcr`, `par`, `mpap`, `mpai`, `max_imp`, `maximize`, `seed`) to `harmony_search()` as keyword arguments. `ObjectiveFunctionInterface` is removed.
-* `harmony_search(fitness, variables, ..., num_runs=1, num_processes=None)` replaces `harmony_search(objective_function, num_processes, num_iterations)` and `harmony_search_serial()`. `num_processes` defaults to the number of available CPUs, capped at `num_runs`; with one process, the runs happen in the current process without a pool. `HarmonySearch` is removed.
-* The default is to minimize; pass `maximize=True` to maximize.
-* Every setting has a default, taken from common starting points in the literature.
-* `harmony_search()` returns a `Result` (`best`, `runs`, `seed`, `elapsed_time`) instead of `HarmonySearchResults`. Each `Run` has `best`, `memory`, `history`, and `seed`, and each harmony is a `Harmony` named tuple (`values`, `fitness`, `violation`, and a `feasible` property). Values are tuples. Memory entries are `Harmony` named tuples with three fields instead of `(harmony, fitness)` pairs, so unpacking them into two names no longer works. A history is a tuple of memory snapshots instead of a list of `{'gen': ..., 'harmonies': ...}` dicts.
-* Each run has its own random number generator, so runs in one search no longer repeat each other when seeded, and the global `random` module is no longer seeded or used. Seeded results differ from 1.x with more than one run or with fixed variables.
-* `initial_harmonies` values are validated: each must be valid for its variable.
-* Importing a removed name raises an `ImportError` that explains how to migrate.
+* Describe a problem with a fitness function and a list of variables (`Continuous(lower, upper)`, `Discrete(values)`, and `Fixed(value)`) instead of an `ObjectiveFunctionInterface` subclass. Fitness is called with a tuple of values instead of a list. Random selection always draws uniformly; 1.x's `get_value()` could use any distribution.
+* `harmony_search(fitness, variables, *, ..., num_runs=1, num_processes=None)` replaces `harmony_search(objective_function, num_processes, num_iterations)`, `harmony_search_serial()`, and `HarmonySearch.run()`. The settings are keyword arguments, each with a default taken from common starting points in the literature: `maximize=False` (minimize), `hms=30`, `hmcr=0.9`, `par=0.3`, `mpap=0.1`, `mpai=1`, and `max_imp=10_000`. `num_processes` defaults to the number of CPUs available to the process (respecting CPU affinity on Python 3.13+), capped at `num_runs`; with one process, the runs happen in the current process without a pool.
+* `harmony_search()` returns a `Result` (`best`, `runs`, `seed`, `elapsed_time`) instead of `HarmonySearchResults`, and each `Run` has `best`, `memory`, `history`, and `seed`. So `best_harmony` and `best_fitness` become `result.best.values` and `result.best.fitness`, and `harmony_memories` and `harmony_histories` become each run's `memory` and `history`. Each harmony, including each memory entry, is a `Harmony` named tuple (`values`, `fitness`, `violation`, and a `feasible` property) instead of a `(harmony, fitness)` pair, so unpacking it into two names no longer works. A history is a tuple of memory snapshots instead of a list of `{'gen': ..., 'harmonies': ...}` dicts.
+* Each run has its own random number generator, and the global `random` module is no longer seeded or used. Seeded runs in one search no longer repeat each other, and seeded results don't depend on `num_processes`. Seeded results differ from 1.x with more than one run or with fixed variables.
+* Arguments are validated before any run starts, raising `TypeError` or `ValueError` for values 1.x accepted silently, such as `hmcr`, `par`, or `mpap` outside [0, 1], a `seed` that isn't an int >= 0, or an `initial_harmonies` value that isn't valid for its variable. During a run, a fitness or violation that doesn't return a number raises `TypeError`, and a NaN fitness or a negative or NaN violation raises `ValueError`.
+* `HarmonySearch`, `ObjectiveFunctionInterface`, `HarmonySearchResults`, and `harmony_search_serial()` are removed, along with the `pyharmonysearch.harmony_search` and `pyharmonysearch.objective_function_interface` modules. Importing one of those names from `pyharmonysearch` raises an `ImportError` that explains how to migrate, and passing a 1.x objective function to `harmony_search()` raises a `TypeError` that does too.
 
 New features:
-* Add an optional `violation` function for constrained problems. Harmonies are compared with Deb's feasibility rules (a feasible harmony beats an infeasible one, and between infeasible harmonies, the smaller violation wins), so no penalty constant is needed. The pressure vessel and knapsack examples use it instead of a penalty.
+* Add an optional `violation` function for constrained problems, called right after fitness with the same values. Harmonies are compared with Deb's feasibility rules (a feasible harmony beats an infeasible one, and between infeasible harmonies, the smaller violation wins, with fitness breaking ties), so no penalty constant is needed.
 * Record the seed of the search and of each run, so any run can be repeated with `harmony_search(..., seed=run.seed, num_runs=1)`. Without a seed, one is chosen at random and recorded.
-* Validate every argument before any run starts. During a run, raise `TypeError` if fitness or violation doesn't return a number, and `ValueError` if fitness returns NaN or violation returns a negative or NaN value.
-* Raise a clear `TypeError` up front when the problem can't be pickled for a multiprocessing pool (for example, a lambda), instead of failing inside the pool.
-* Raise a clear `TypeError` when the pool's worker processes can't import fitness or violation (for example, functions defined in a Jupyter notebook under the spawn or forkserver start method), instead of hanging.
-* Run multiple processes on `concurrent.futures.ProcessPoolExecutor` instead of `multiprocessing.Pool`, which could wait forever. A worker process that dies (for example, killed for using too much memory) now raises `concurrent.futures.process.BrokenProcessPool` instead of hanging, and Ctrl+C reliably raises `KeyboardInterrupt`, even during a slow fitness call.
-* Raise an error instead of hanging when a run's exception or result can't be sent back from its worker process (for example, a custom exception whose `__init__` takes more than one argument) and when fitness calls `sys.exit()`.
-* Stop the other runs as soon as any run fails, instead of waiting for them to finish. Each stops at its next fitness call.
-* Respect CPU affinity when choosing the number of processes (Python 3.13+).
-* Importing pyharmonysearch no longer creates a multiprocessing object, so `multiprocessing.set_start_method()` can still be called afterward.
 * Add type hints and a `py.typed` marker.
 
+Multiprocessing:
+* Run multiple processes on `concurrent.futures.ProcessPoolExecutor` instead of `multiprocessing.Pool`, which could wait forever. A worker process that dies (for example, killed for using too much memory) now raises `concurrent.futures.process.BrokenProcessPool` instead of hanging, and Ctrl+C reliably raises `KeyboardInterrupt`, even during a slow fitness call.
+* Raise a clear error, instead of hanging or failing inside the pool, when the problem can't be pickled (for example, a lambda), when the worker processes can't import fitness or violation (for example, functions defined in a Jupyter notebook under the spawn or forkserver start method), when a run's exception or result can't be sent back (for example, a custom exception whose `__init__` takes more than one argument), and when fitness calls `sys.exit()`.
+* Stop the other runs as soon as any run fails, instead of waiting for them to finish. Each stops at its next fitness call.
+* Importing pyharmonysearch no longer creates a multiprocessing object, so `multiprocessing.set_start_method()` can still be called afterward.
+
 Other changes:
-* Speed up the search loop about 5 times, and reduce memory use, by caching the worst harmony and sharing harmonies between history snapshots instead of deep-copying them.
-* Rewrite the examples and tests for the new API.
-* Replace the 5-D linear system example's equations with a well-conditioned system that has the same solution. Harmony search couldn't solve the original system with any settings tried.
-* Retune the knapsack example, so that each run finds the optimum about 93% of the time instead of about 50%.
-* Retune the 2-D examples, except 2-D_continuous_seed.py, which still reproduces 1.x's result. With a smaller `mpap`, they get within about 1e-5 of the optimum instead of about 0.01.
-* Show in the pressure vessel example how to repeat the best run from its seed.
-* Add a map-coloring example that uses `Discrete` variables with non-numeric values.
+* Speed up the search loop 3 to 5 times (more with a larger `hms`) and reduce memory use: the worst harmony is cached, harmonies that can't get into memory skip the duplicate check, and history snapshots share harmonies instead of deep-copying them.
+
+Examples:
+* Rewrite the examples for the new API. The pressure vessel and knapsack examples use `violation` instead of a penalty, and the pressure vessel example shows how to repeat the best run from its seed. Add a map-coloring example that uses `Discrete` variables with non-numeric values.
+* Retune the examples. The 5-D linear system now has a well-conditioned set of equations with the same solution, since harmony search couldn't solve the original with any settings tried. The knapsack example finds the optimum in about 93% of runs instead of about 50%. The 2-D examples (except 2-D_continuous_seed.py, which still reproduces 1.x's result) use a smaller `mpap` and get within about 1e-5 of the optimum instead of about 0.01.
 
 ## 1.5.0 (2026-11-02)
 * Drop Python 3.10 support and below (EOL).
