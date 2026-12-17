@@ -1,6 +1,6 @@
 # Changes
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-17)
 Version 2.0 is a redesign with a new API; see "Migrating from 1.x" in the README (https://github.com/lanl/pyHarmonySearch#migrating-from-1x). 1.x is no longer maintained; pin `pyharmonysearch<2` to keep using it.
 
 Breaking changes:
