@@ -239,7 +239,7 @@ Many variants of the original algorithm have been proposed; none are implemented
 * M. G. H. Omran and M. Mahdavi, "Global-best harmony search," Applied Mathematics and Computation, vol. 198, no. 2, pp. 643–656, May 2008. [doi:10.1016/j.amc.2007.09.004](https://doi.org/10.1016/j.amc.2007.09.004)
 * Z. W. Geem and K.-B. Sim, "Parameter-setting-free harmony search algorithm," Applied Mathematics and Computation, vol. 217, no. 8, pp. 3881–3889, Dec. 2010. [doi:10.1016/j.amc.2010.09.049](https://doi.org/10.1016/j.amc.2010.09.049)
 
-## DIFFERENCES
+## ALTERNATIVES
 Another Python optimization package that implements HS:
 
 * [pygmo](https://github.com/esa/pygmo2)
